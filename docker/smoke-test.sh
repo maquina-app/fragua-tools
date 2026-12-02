@@ -26,6 +26,8 @@ check() { # name command...
 check ruby          ruby -v
 check rails         rails -v
 check node          node -v
+check mise-volume   sh -c '[ "$MISE_DATA_DIR" = /fragua-data/mise ] && [ "$MISE_SYSTEM_DATA_DIR" = /usr/local/mise ] && echo "$MISE_DATA_DIR"'
+check mise-baseline sh -c 'mise where node | grep -q "^/usr/local/mise/installs/node/" && mise where node'
 check tsc           tsc -v
 check pnpm          pnpm -v
 check yarn          yarn -v
