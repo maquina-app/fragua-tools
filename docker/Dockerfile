@@ -31,7 +31,13 @@ ENV IS_SANDBOX=1
 # Git reads its global config from here → persisted in the fragua-config volume,
 # so identity is set once in-container instead of bind-mounting host ~/.gitconfig.
 ENV GIT_CONFIG_GLOBAL=/fragua-config/gitconfig
+# /usr/local/mise is the IMAGE baseline (Ruby + Node and the npm globals built
+# into it). At runtime the entrypoint makes it mise's read-only system dir and
+# moves the data dir to the fragua-data volume, so a version a project pins
+# (node@22 via its mise.toml) installs ONCE into the volume and survives image
+# rebuilds — see fragua-entrypoint.sh and SETUP.md.
 ENV MISE_DATA_DIR=/usr/local/mise
+ENV MISE_SYSTEM_DATA_DIR=/usr/local/mise
 ENV MISE_CONFIG_DIR=/usr/local/mise/config
 ENV PATH=/usr/local/mise/shims:/usr/local/mise/bin:$PATH
 
@@ -218,6 +224,7 @@ RUN mkdir -p \
         /fragua-secrets/gh /fragua-secrets/ssh \
         /fragua-workdir \
         /fragua-data/gems /fragua-data/npm /fragua-data/bin \
+        /fragua-data/mise /fragua-data/pnpm-store /fragua-data/corepack \
     && printf '[settings]\ncli_auth_credentials_store = "file"\n' > /fragua-config/codex/config.toml \
     && printf '{"storeTokenPlaintext": true, "autoUpdate": false}\n' > /fragua-config/copilot/settings.json \
     && rm -rf /root/.ssh \
@@ -306,6 +313,9 @@ if [ "$stale" = 1 ]; then
          /fragua-data/npm/lib/node_modules/@github/copilot \
          /fragua-data/npm/bin/claude /fragua-data/npm/bin/codex /fragua-data/npm/bin/copilot \
          /fragua-data/bin/fragua /fragua-data/bin/recuerd0 /fragua-data/bin/equipr
+  # Runtimes a project installed (mise) re-install on first use (shims
+  # auto-install a missing pinned version), so clearing them is safe.
+  rm -rf /fragua-data/mise/installs /fragua-data/mise/shims
 fi
 printf '%s\n' "$ARCH" > "$STAMP" 2>/dev/null || true
 # Native gem extensions are arch-specific too, but rebuilding them is per-project
@@ -395,12 +405,24 @@ if [ ! -e /fragua-config/copilot/settings.json ]; then
     && printf '{"storeTokenPlaintext": true, "autoUpdate": false}\n' > /fragua-config/copilot/settings.json \
     || true
 fi
-mkdir -p /fragua-data/gems /fragua-data/npm /fragua-data/bin 2>/dev/null || true
+mkdir -p /fragua-data/gems /fragua-data/npm /fragua-data/bin /fragua-data/mise \
+  /fragua-data/pnpm-store /fragua-data/corepack 2>/dev/null || true
 export GEM_HOME=/fragua-data/gems
 export GEM_PATH="${GEM_HOME}:$(ruby -e 'print Gem.default_dir' 2>/dev/null)"
 export NPM_CONFIG_PREFIX=/fragua-data/npm
-export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:${PATH}"
+export MISE_DATA_DIR=/fragua-data/mise
+export MISE_SYSTEM_DATA_DIR=/usr/local/mise
+export MISE_TRUSTED_CONFIG_PATHS=/fragua-workdir
+export MISE_YES=1
+export npm_config_store_dir=/fragua-data/pnpm-store
+export COREPACK_HOME=/fragua-data/corepack
+export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"
 fragua-refresh-cli --promote || echo "warn: CLI promote skipped (using whatever is on PATH)" >&2
+# Shims for binaries only a volume install provides (e.g. pnpm under a pinned
+# Node). The baseline's shims stay in /usr/local/mise/shims, still on PATH; any
+# shim is a mise wrapper, so `node` resolves a project's pinned version wherever
+# it was installed.
+mise reshim 2>/dev/null || echo "warn: mise reshim failed" >&2
 exec "$@"
 EOF
 RUN chmod +x /usr/local/bin/fragua-entrypoint.sh
@@ -418,7 +440,13 @@ fi
 export GEM_HOME=/fragua-data/gems
 export GEM_PATH="${GEM_HOME}:$(ruby -e 'print Gem.default_dir' 2>/dev/null)"
 export NPM_CONFIG_PREFIX=/fragua-data/npm
-export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:${PATH}"
+export MISE_DATA_DIR=/fragua-data/mise
+export MISE_SYSTEM_DATA_DIR=/usr/local/mise
+export MISE_TRUSTED_CONFIG_PATHS=/fragua-workdir
+export MISE_YES=1
+export npm_config_store_dir=/fragua-data/pnpm-store
+export COREPACK_HOME=/fragua-data/corepack
+export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"
 EOF
 
 RUN { \
@@ -427,7 +455,9 @@ RUN { \
       echo 'export GEM_HOME=/fragua-data/gems'; \
       echo 'export GEM_PATH="${GEM_HOME}:$(ruby -e '"'"'print Gem.default_dir'"'"' 2>/dev/null)"'; \
       echo 'export NPM_CONFIG_PREFIX=/fragua-data/npm'; \
-      echo 'export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:${PATH}"'; \
+      echo 'export MISE_DATA_DIR=/fragua-data/mise MISE_SYSTEM_DATA_DIR=/usr/local/mise MISE_TRUSTED_CONFIG_PATHS=/fragua-workdir MISE_YES=1'; \
+      echo 'export npm_config_store_dir=/fragua-data/pnpm-store COREPACK_HOME=/fragua-data/corepack'; \
+      echo 'export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"'; \
     } >> /etc/bash.bashrc
 
 # Liveness: unhealthy when the daemon's last SUCCESSFUL heartbeat is stale (a

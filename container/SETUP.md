@@ -147,7 +147,7 @@ container volume list
 | `fragua-config`  | `/fragua-config`  | `rw`         | fragua token + status/DB, `gitconfig` (`GIT_CONFIG_GLOBAL`), claude token + state (`CLAUDE_CONFIG_DIR=/fragua-config/claude`), equipr config + skills cache/state (`/fragua-config/equipr`) + equipr-installed skills (`~/.claude` → `/fragua-config/claude`) |
 | `fragua-secrets` | `/fragua-secrets` | `ro`*        | gh token (`GH_CONFIG_DIR=/fragua-secrets/gh`) + SSH keypair (`/root/.ssh` → `/fragua-secrets/ssh`) |
 | `fragua-workdir` | `/fragua-workdir` | `rw`         | clones, `bundle install`, DBs, assets (`FRAGUA_WORKDIR`) |
-| `fragua-data`    | `/fragua-data`    | `rw`         | `claude` + `fragua` + `recuerd0` + `equipr` CLIs (installed on first boot), plus runtime `gem install` / `bundle install` / `npm install -g` output (`GEM_HOME`, `NPM_CONFIG_PREFIX`) |
+| `fragua-data`    | `/fragua-data`    | `rw`         | `claude` + `fragua` + `recuerd0` + `equipr` CLIs (installed on first boot), plus runtime `gem install` / `bundle install` / `npm install -g` output (`GEM_HOME`, `NPM_CONFIG_PREFIX`), runtime versions a project pins (`MISE_DATA_DIR=/fragua-data/mise`, e.g. Node 22), and the pnpm store + corepack cache |
 
 \* `fragua-secrets` is mounted **`rw` during the one-time setup below** (so you can
 write the gh token + SSH key) and **`ro` for every normal run** — the agent uses
@@ -389,6 +389,66 @@ container volume delete fragua-workdir fragua-config fragua-secrets fragua-data
 > depend on the SSH agent socket anymore.
 
 ---
+
+## Project runtimes (Node, Ruby versions)
+
+The image ships one baseline of each runtime: Ruby 4.0.0 and Node 26, in
+`/usr/local/mise`. At runtime that directory is mise's read-only **system** dir and
+mise's **data** dir is the `fragua-data` volume (`/fragua-data/mise`). So:
+
+- A version a project needs but the image lacks (say Node 22) installs **once** into
+  the volume and is reused by every later run, and kept across image rebuilds.
+- The baseline is never copied: mise finds it in the system dir.
+- pnpm's store (`/fragua-data/pnpm-store`) and corepack (`/fragua-data/corepack`) are
+  on the volume too, so `pnpm install` in a fresh worktree links from the cache.
+
+**Best: pin the version in the project.** Commit a `mise.toml` (or `.tool-versions`)
+to the repo:
+
+```toml
+[tools]
+node = "22"
+```
+
+Inside that checkout `node` is then 22, with no setup step. The shims install it
+on first use (`MISE_YES=1`), and `/fragua-workdir` is trusted
+(`MISE_TRUSTED_CONFIG_PATHS`), so there's no trust prompt. Put the rest of the
+bootstrap (`corepack enable && pnpm install --frozen-lockfile`, database setup) in
+the repo's `bin/setup` and mention it in its `CLAUDE.md`. The agent runs whatever
+bootstrap the repo documents.
+
+**From the container's shell** (to install ahead of time, or to check what's there):
+
+```bash
+container exec -it fragua-agent bash      # interactive bash loads the runtime env
+mise install node@22                       # lands in /fragua-data/mise/installs/node/22.x
+mise ls node                               # baseline (system) + volume versions
+mise where node@22                         # → /fragua-data/mise/installs/node/22.…
+cd /fragua-workdir/<…>/<project> && node -v   # follows the project's mise.toml
+```
+
+Use an **interactive** shell (`bash` or `bash -l`). A bare
+`container exec fragua-agent mise install …` skips the shell setup, still sees the
+image's `MISE_DATA_DIR=/usr/local/mise`, and installs into the container layer,
+which is gone at the next rebuild. Non-interactively, use
+`container exec fragua-agent bash -lc 'mise install node@22'`.
+
+**On a container built before this change** (its daemon still uses
+`/usr/local/mise`), you can install onto the volume now and link it in. The link
+is lost when the container is recreated (re-run the `ln`), but the install itself
+is kept:
+
+```bash
+container exec -it fragua-agent bash
+MISE_DATA_DIR=/fragua-data/mise MISE_SYSTEM_DATA_DIR=/usr/local/mise mise install node@22
+v=$(ls /fragua-data/mise/installs/node | grep '^22\.' | sort -V | tail -n1)
+ln -sfn /fragua-data/mise/installs/node/$v /usr/local/mise/installs/node/$v
+mise reshim && mise where node@22
+```
+
+The volume holds arch-specific binaries. If it was filled on another architecture,
+the entrypoint clears `/fragua-data/mise/installs` along with the CLI copies, and
+the pinned versions re-install on first use.
 
 ## Backing up your credentials — and moving them to another machine
 
