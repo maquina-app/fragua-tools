@@ -98,7 +98,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     \
     # network + utils
     curl wget git ca-certificates gnupg openssh-client unzip xz-utils bzip2 \
-    less file procps tzdata netbase shared-mime-info dbus tini \
+    less file procps lsof tzdata netbase shared-mime-info dbus tini \
     \
     # rbnacl — JWT, modern crypto
     libsodium-dev \

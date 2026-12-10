@@ -95,7 +95,7 @@ RUN apt-get update && apt-get install -y \
     libpango1.0-dev libcairo2-dev \
     \
     # network + utils
-    curl wget git ca-certificates gnupg openssh-client unzip \
+    curl wget git ca-certificates gnupg openssh-client unzip lsof \
     \
     # rbnacl — JWT, modern crypto
     libsodium-dev \
