@@ -392,9 +392,9 @@ container volume delete fragua-workdir fragua-config fragua-secrets fragua-data
 
 ## Project runtimes (Node, Ruby versions)
 
-The image ships one baseline of each runtime: Ruby 4.0.0 and Node 26, in
-`/usr/local/mise`. At runtime that directory is mise's read-only **system** dir and
-mise's **data** dir is the `fragua-data` volume (`/fragua-data/mise`). So:
+The image ships a baseline of each runtime in `/usr/local/mise`: Ruby 4.0.10 (the
+default) plus 4.0.9 and 4.0.0, and Node 26. At runtime that directory is mise's
+read-only **system** dir and mise's **data** dir is the `fragua-data` volume (`/fragua-data/mise`). So:
 
 - A version a project needs but the image lacks (say Node 22) installs **once** into
   the volume and is reused by every later run, and kept across image rebuilds.
@@ -410,12 +410,24 @@ to the repo:
 node = "22"
 ```
 
-Inside that checkout `node` is then 22, with no setup step. The shims install it
+Inside that checkout `node` is then 22, with no setup step. A plain
+`.ruby-version`, `.nvmrc` or `.node-version` works too: the image turns on
+mise's `idiomatic_version_file_enable_tools` for Ruby and Node, which mise
+leaves off by default (without it, a repo that pins Ruby only in
+`.ruby-version` silently runs the image's default). The shims install it
 on first use (`MISE_YES=1`), and `/fragua-workdir` is trusted
 (`MISE_TRUSTED_CONFIG_PATHS`), so there's no trust prompt. Put the rest of the
 bootstrap (`corepack enable && pnpm install --frozen-lockfile`, database setup) in
 the repo's `bin/setup` and mention it in its `CLAUDE.md`. The agent runs whatever
 bootstrap the repo documents.
+
+**A project on another Ruby that pins it nowhere mise reads** (no `mise.toml`,
+`.tool-versions` or `.ruby-version`): add `MISE_RUBY_VERSION` as a **workspace
+secret** in Fragua (for example `MISE_RUBY_VERSION=3.4.7`). Fragua exports
+workspace secrets into the agent's environment, so every `ruby`, `bundle` and
+`bin/rails` the agent runs uses that version, and the stop-time test check
+inherits it. Committing a `mise.toml` is still better: it also fixes the
+version for people working on the repo outside Fragua.
 
 **From the container's shell** (to install ahead of time, or to check what's there):
 

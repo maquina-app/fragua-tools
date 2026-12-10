@@ -80,6 +80,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libheif-dev libheif-plugin-aomenc libheif-plugin-libde265 libexif-dev libraw-dev \
     ffmpeg \
     \
+    # PDF text extraction and QR/barcode reading (pdftotext, zbarimg) —
+    # app tests that read generated PDFs need them on PATH
+    poppler-utils zbar-tools \
+    \
     # PDF fonts (Ubuntu 26.04 dropped wkhtmltopdf; use the bundled Chromium)
     fonts-liberation fonts-dejavu fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
     \
@@ -128,10 +132,16 @@ RUN curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/mise/bin/mise sh 
 
 RUN mkdir -p /usr/local/mise/config \
     && cat > /usr/local/mise/config/config.toml <<'EOF'
+[settings]
+# Honor a project's .ruby-version / .nvmrc / .node-version. mise ignores these
+# by default, so a repo that pins Ruby only in .ruby-version would silently get
+# the default below instead of its own version.
+idiomatic_version_file_enable_tools = ["ruby", "node"]
+
 [tools]
 # The first version listed is the default. The others are installed too, so a
 # project that pins one of them finds it without a download.
-ruby = ["4.0.10", "4.0.9"]
+ruby = ["4.0.10", "4.0.9", "4.0.0"]
 node = ["26", "26.7.0"]
 EOF
 
