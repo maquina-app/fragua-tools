@@ -45,6 +45,7 @@ check magick        magick -version
 check ffmpeg        ffmpeg -version
 check pdftotext     pdftotext -v
 check zbarimg       zbarimg --version
+check lsof          sh -c 'command -v lsof'
 check ruby-pinned   sh -c 'd=$(mktemp -d) && echo 4.0.9 > "$d/.ruby-version" && cd "$d" && mise current ruby | grep -qx 4.0.9 && echo "honors .ruby-version"'
 check reaper        test "$(cat /proc/1/comm)" = tini
 
