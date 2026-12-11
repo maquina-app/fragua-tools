@@ -168,9 +168,9 @@ to GHCR by default.
 # layers cached)
 ./build.sh --refresh-cli
 
-# multi-arch build + push via buildx (Docker only). Pushes a dated tag, pulls this
-# host's variant back as local/fragua:latest, smoke-tests it, then moves :latest.
-./build.sh --platform linux/amd64,linux/arm64
+# push other platforms than the default amd64 + arm64. `latest` refuses a list
+# missing either; push a single arch under a custom tag (TAG=test ./build.sh ...)
+./build.sh --platform linux/arm64
 
 # publish without running smoke-test.sh
 ./build.sh --skip-smoke
@@ -210,13 +210,15 @@ export GITHUB_TOKEN=<PAT with write:packages scope>
 
 ### Notes
 
-- **Architecture** — a plain `./build.sh` builds for your host arch (arm64 on
-  Apple silicon). Use `--platform linux/amd64,linux/arm64` to publish a
-  multi-arch manifest so both Intel and ARM hosts can pull the same tag. This is
-  the main advantage over the Apple Container build.
-  Publishing single-arch is easy to do by accident and fails late: the mismatch
-  is only a `WARNING` on `docker run`, and the image then runs under QEMU, where
-  Chromium aborts (`GPU process isn't usable`) rather than failing cleanly.
+- **Architecture** — every push is multi-arch (`linux/amd64,linux/arm64`, set by
+  `PLATFORMS`) via buildx: it pushes a dated tag, pulls this host's variant back as
+  `local/fragua:latest`, smoke-tests it, then moves `:latest`. Only `--no-push`
+  builds for your host arch alone. This is the main advantage over the Apple
+  Container build.
+  A single-arch `latest` fails late, which is why the script refuses one: the
+  mismatch is only a `WARNING` on `docker run`, and the image then runs everything
+  under QEMU — builds and tests several times slower, and Chromium aborting
+  (`GPU process isn't usable`) and leaving `qemu_*.core` dumps in the working tree.
 - **amd64 can't be built under Rosetta** — Ubuntu 26.04's `tar` fails under OrbStack's
   Rosetta emulation (`Cannot mkdir: Function not implemented`), which stops the
   multi-arch build at its first `tar`. Turn Rosetta off to build with QEMU

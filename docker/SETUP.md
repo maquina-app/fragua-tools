@@ -651,10 +651,10 @@ prompt.
   config. Use `--browser chrome` on its own.
 - **Chrome crashes or tabs die on heavy pages** — add `--shm-size=1g` to the run
   line. `compose.yaml` already sets it.
-- **`linux/amd64` host can't run an arm64 image** — publish a multi-arch image
-  with `./build.sh --platform linux/amd64,linux/arm64`, which also pulls this
-  host's variant back and retags `local/fragua:latest`. Symptom to watch for:
-  `docker run` prints only a platform `WARNING`, then Chromium dies with
+- **`linux/amd64` host can't run an arm64 image** — `./build.sh` publishes
+  amd64 + arm64 on every push; re-pull `latest` on the host and recreate the
+  container. Symptom to watch for: `docker run` prints only a platform
+  `WARNING`, then everything runs slowly under QEMU and Chromium dies with
   `GPU process isn't usable` / `qemu: uncaught target signal 6 (Aborted)`.
   Confirm with `docker image inspect local/fragua:latest --format '{{.Architecture}}'`.
 
