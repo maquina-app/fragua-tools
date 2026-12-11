@@ -5,17 +5,19 @@
 #
 # The build is also tagged `local/fragua:latest` (LOCAL_TAG) — the name
 # compose.yaml / fragua-host run — so a rebuild is immediately what they use.
-# Multi-arch builds can't be loaded locally, so they push and then pull this
-# host's variant back, leaving LOCAL_TAG on the fresh image either way.
+# Every push is multi-arch (PLATFORMS, default linux/amd64,linux/arm64): an
+# image pushed for one arch runs under QEMU on the other, slow and with Chrome
+# aborting, and `docker run` only prints a WARNING. Multi-arch builds can't be
+# loaded locally, so they push and then pull this host's variant back, leaving
+# LOCAL_TAG on the fresh image either way.
 #
 # Usage:
-#   ./build.sh                          # build + push  ghcr.io/maquina-app/fragua-docker:latest
-#   ./build.sh --no-push                # build only, no registry push
+#   ./build.sh                          # build amd64 + arm64, push ghcr.io/maquina-app/fragua-docker:latest
+#   ./build.sh --no-push                # build this host's arch only, no registry push
 #   ./build.sh --no-cache               # force a clean rebuild from scratch
 #   ./build.sh --refresh-cli            # re-fetch the latest Claude Code + fragua CLI (skips cache for those layers)
-#   ./build.sh --platform linux/amd64,linux/arm64
-#                                       # multi-arch via buildx: pushes, then pulls
-#                                       # this host's variant back for LOCAL_TAG
+#   ./build.sh --platform linux/arm64   # push other platforms than the default; a
+#                                       # list missing amd64 or arm64 can't move `latest`
 #   ./build.sh --skip-smoke             # don't run smoke-test.sh first
 #
 # Pushing `latest` also pushes a dated tag (e.g. :20261104-1530) to roll back to.
@@ -34,6 +36,8 @@ REGISTRY="${REGISTRY:-ghcr.io}"
 IMAGE="${IMAGE:-maquina-app/fragua-docker}"
 TAG="${TAG:-latest}"
 ENGINE="${ENGINE:-docker}"
+# What a push publishes. `latest` must carry both: Intel and ARM hosts pull it.
+PLATFORMS="${PLATFORMS:-linux/amd64,linux/arm64}"
 
 REF="${REGISTRY}/${IMAGE}:${TAG}"
 
@@ -60,11 +64,27 @@ while [[ $# -gt 0 ]]; do
     --refresh-cli)    REFRESH_ARG="--build-arg CLI_REFRESH=$(date +%s)" ;;
     --platform)       PLATFORM="$2"; shift ;;
     --skip-smoke)     SMOKE=0 ;;
-    -h|--help)        sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help)        sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift
 done
+
+# A push is always multi-arch; only a --no-push build stays on this host's arch.
+if [[ "$PUSH" -eq 1 && -z "$PLATFORM" ]]; then
+  PLATFORM="$PLATFORMS"
+fi
+
+# `latest` is what every host pulls, so it never ships without both arches.
+if [[ "$PUSH" -eq 1 && "$TAG" == "latest" ]]; then
+  for required in linux/amd64 linux/arm64; do
+    if [[ ",${PLATFORM// /}," != *",${required},"* ]]; then
+      echo "error: '${REF}' must include ${required}; got --platform ${PLATFORM}." >&2
+      echo "       push a single arch under a custom TAG instead (TAG=test ./build.sh ...)." >&2
+      exit 1
+    fi
+  done
+fi
 
 # Always build from this script's directory (where the Dockerfile lives).
 cd "$(dirname "$0")"
@@ -162,10 +182,12 @@ if [[ -n "$PLATFORM" ]]; then
     "$ENGINE" buildx imagetools create -t "$REF" "$DATED_REF"
   fi
   echo "==> Done: ${REF} (${PLATFORM})"
+  echo "    First push lands as a PRIVATE package — set it public in"
+  echo "    github.com/orgs/maquina-app/packages if you want anonymous pulls."
   exit 0
 fi
 
-# ── Single-arch path ──────────────────────────────────────────────────────────
+# ── Local single-arch path (--no-push only) ───────────────────────────────────
 echo "==> Building ${REF} with '${ENGINE}'"
 "$ENGINE" build --pull $NO_CACHE $REFRESH_ARG -t "$REF" .
 
@@ -177,19 +199,4 @@ fi
 
 smoke_test "$REF"
 
-if [[ "$PUSH" -eq 0 ]]; then
-  echo "==> Built ${REF} (push skipped)"
-  exit 0
-fi
-
-maybe_login
-echo "==> Pushing ${REF}"
-"$ENGINE" push "$REF"
-if [[ -n "$DATED_REF" ]]; then
-  "$ENGINE" tag "$REF" "$DATED_REF"
-  "$ENGINE" push "$DATED_REF"
-fi
-
-echo "==> Done: ${REF}${DATED_REF:+ + ${DATED_REF}}"
-echo "    First push lands as a PRIVATE package — set it public in"
-echo "    github.com/orgs/maquina-app/packages if you want anonymous pulls."
+echo "==> Built ${REF} (push skipped)"
