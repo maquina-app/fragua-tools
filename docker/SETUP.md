@@ -383,13 +383,17 @@ docker volume rm fragua-workdir fragua-config fragua-secrets fragua-data
 
 ## Project runtimes (Node, Ruby versions)
 
-The image ships a baseline of each runtime in `/usr/local/mise`: Ruby 4.0.10 (the
-default) plus 4.0.9 and 4.0.0, and Node 26. At runtime that directory is mise's
+The image ships a baseline of each runtime in `/usr/local/mise`: Ruby 4.1.0 (the
+default) plus 4.0.10, 4.0.9 and 4.0.0, and Node 26. At runtime that directory is mise's
 read-only **system** dir and mise's **data** dir is the `fragua-data` volume (`/fragua-data/mise`). So:
 
 - A version a project needs but the image lacks (say Node 22) installs **once** into
   the volume and is reused by every later run, and kept across image rebuilds.
 - The baseline is never copied: mise finds it in the system dir.
+- mise manages gems too: `gem install` and `bundle install` use `/fragua-data/mise/gems/<ruby
+  version>`, so projects on different Rubies don't share compiled gems. The first
+  install for a new Ruby takes longer, because some gems compile. Volumes from older
+  images also have `/fragua-data/gems`, which is no longer used and can be deleted.
 - pnpm's store (`/fragua-data/pnpm-store`) and corepack (`/fragua-data/corepack`) are
   on the volume too, so `pnpm install` in a fresh worktree links from the cache.
 

@@ -48,7 +48,7 @@ ENV PATH=/usr/local/mise/shims:/usr/local/mise/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends \
     \
     # build toolchain
-    build-essential pkg-config cmake autoconf libtool \
+    build-essential pkg-config cmake libclang-dev autoconf libtool \
     \
     # SSL / crypto
     libssl-dev \
@@ -141,13 +141,19 @@ idiomatic_version_file_enable_tools = ["ruby", "node"]
 [tools]
 # The first version listed is the default. The others are installed too, so a
 # project that pins one of them finds it without a download.
-ruby = ["4.0.10", "4.0.9", "4.0.0"]
+ruby = ["4.1.0", "4.0.10", "4.0.9", "4.0.0"]
 node = ["26", "26.7.0"]
 EOF
 
 RUN mise install --yes \
     && mise reshim \
     && rm -rf /root/.cache/mise
+
+# ── Rust — compiles gems with no ready-made build for the newest Ruby ─────────
+# rubydex, tokenizers, commonmarker and mxc stop at Ruby 4.0. Needs libclang (above).
+COPY --from=docker.io/library/rust:1.100.1-slim-trixie /usr/local/rustup /usr/local/rustup
+COPY --from=docker.io/library/rust:1.100.1-slim-trixie /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:$PATH
 
 # ── Bundler — system libs for native gems ────────────────────────────────────
 RUN bundle config set --global build.nokogiri \
@@ -225,6 +231,21 @@ ENV PATH=/fragua-data/pnpm/bin:$PATH
 
 RUN gh extension install basecamp/gh-signoff
 
+# ── Gems at runtime — mise points them at a folder per Ruby on the volume ──────
+# Compiled gems can't be shared between Rubies: with one GEM_HOME, a volume holding
+# Ruby 4.0 gems made `bundle install` fail on 4.1. mise sets GEM_HOME for the Ruby it
+# picked (a list when the default lists several). Commands from any gem land in one bin
+# on PATH and run under the current Ruby. Written here, after the build's own
+# `gem install`s, so those stay in the image.
+RUN printf 'gem: --bindir /fragua-data/mise/gems/bin\n' > /usr/local/mise/config/gemrc \
+    && cat >> /usr/local/mise/config/config.toml <<'EOF'
+
+[env]
+GEM_HOME = { value = "/fragua-data/mise/gems/{% if tools.ruby.version is defined %}{{ tools.ruby.version }}{% else %}{{ tools.ruby[0].version }}{% endif %}", tools = true }
+GEMRC = "/usr/local/mise/config/gemrc"
+BUNDLE_SYSTEM_BINDIR = "/fragua-data/mise/gems/bin"
+EOF
+
 # Config/secret dirs, plus the runtime-toolchain volume mountpoint. The agent's
 # own SSH dir is a symlink into the (read-only at runtime) secrets volume, so the
 # key lives beside the gh token and the agent can use but not overwrite it.
@@ -233,7 +254,7 @@ RUN mkdir -p \
         /fragua-config/agents/skills \
         /fragua-secrets/gh /fragua-secrets/ssh \
         /fragua-workdir \
-        /fragua-data/gems /fragua-data/npm /fragua-data/bin \
+        /fragua-data/mise/gems/bin /fragua-data/npm /fragua-data/bin \
         /fragua-data/mise /fragua-data/pnpm-store /fragua-data/corepack \
     && printf '[settings]\ncli_auth_credentials_store = "file"\n' > /fragua-config/codex/config.toml \
     && printf '{"storeTokenPlaintext": true, "autoUpdate": false}\n' > /fragua-config/copilot/settings.json \
@@ -324,18 +345,10 @@ if [ "$stale" = 1 ]; then
          /fragua-data/npm/bin/claude /fragua-data/npm/bin/codex /fragua-data/npm/bin/copilot \
          /fragua-data/bin/fragua /fragua-data/bin/recuerd0 /fragua-data/bin/equipr
   # Runtimes a project installed (mise) re-install on first use (shims
-  # auto-install a missing pinned version), so clearing them is safe.
-  rm -rf /fragua-data/mise/installs /fragua-data/mise/shims
+  # auto-install a missing pinned version), and gems on the next `bundle install`.
+  rm -rf /fragua-data/mise/installs /fragua-data/mise/shims /fragua-data/mise/gems
 fi
 printf '%s\n' "$ARCH" > "$STAMP" 2>/dev/null || true
-# Native gem extensions are arch-specific too, but rebuilding them is per-project
-# work (bundle install), so say so rather than deleting someone's gems.
-if [ -d /fragua-data/gems/extensions ] \
-   && ls /fragua-data/gems/extensions 2>/dev/null | grep -qv "^${ARCH}-"; then
-  echo "warn: /fragua-data/gems has extensions built for another arch;" >&2
-  echo "      run 'bundle install' in affected projects to rebuild them." >&2
-fi
-
 want() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
 
 # version via `--version` (fragua/claude) or the `version` subcommand (recuerd0)
@@ -415,10 +428,8 @@ if [ ! -e /fragua-config/copilot/settings.json ]; then
     && printf '{"storeTokenPlaintext": true, "autoUpdate": false}\n' > /fragua-config/copilot/settings.json \
     || true
 fi
-mkdir -p /fragua-data/gems /fragua-data/npm /fragua-data/bin /fragua-data/mise \
+mkdir -p /fragua-data/mise/gems/bin /fragua-data/npm /fragua-data/bin /fragua-data/mise \
   /fragua-data/pnpm-store /fragua-data/corepack 2>/dev/null || true
-export GEM_HOME=/fragua-data/gems
-export GEM_PATH="${GEM_HOME}:$(ruby -e 'print Gem.default_dir' 2>/dev/null)"
 export NPM_CONFIG_PREFIX=/fragua-data/npm
 export MISE_DATA_DIR=/fragua-data/mise
 export MISE_SYSTEM_DATA_DIR=/usr/local/mise
@@ -426,7 +437,7 @@ export MISE_TRUSTED_CONFIG_PATHS=/fragua-workdir
 export MISE_YES=1
 export npm_config_store_dir=/fragua-data/pnpm-store
 export COREPACK_HOME=/fragua-data/corepack
-export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"
+export PATH="/fragua-data/mise/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"
 fragua-refresh-cli --promote || echo "warn: CLI promote skipped (using whatever is on PATH)" >&2
 # Shims for binaries only a volume install provides (e.g. pnpm under a pinned
 # Node). The baseline's shims stay in /usr/local/mise/shims, still on PATH; any
@@ -447,8 +458,6 @@ fi
 if [ -z "${COPILOT_GITHUB_TOKEN:-}" ] && [ -r /fragua-config/copilot-github-token ]; then
   export COPILOT_GITHUB_TOKEN="$(cat /fragua-config/copilot-github-token)"
 fi
-export GEM_HOME=/fragua-data/gems
-export GEM_PATH="${GEM_HOME}:$(ruby -e 'print Gem.default_dir' 2>/dev/null)"
 export NPM_CONFIG_PREFIX=/fragua-data/npm
 export MISE_DATA_DIR=/fragua-data/mise
 export MISE_SYSTEM_DATA_DIR=/usr/local/mise
@@ -456,18 +465,16 @@ export MISE_TRUSTED_CONFIG_PATHS=/fragua-workdir
 export MISE_YES=1
 export npm_config_store_dir=/fragua-data/pnpm-store
 export COREPACK_HOME=/fragua-data/corepack
-export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"
+export PATH="/fragua-data/mise/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"
 EOF
 
 RUN { \
       echo '[ -r /fragua-config/claude-oauth-token ] && export CLAUDE_CODE_OAUTH_TOKEN="$(cat /fragua-config/claude-oauth-token)"'; \
       echo '[ -r /fragua-config/copilot-github-token ] && export COPILOT_GITHUB_TOKEN="$(cat /fragua-config/copilot-github-token)"'; \
-      echo 'export GEM_HOME=/fragua-data/gems'; \
-      echo 'export GEM_PATH="${GEM_HOME}:$(ruby -e '"'"'print Gem.default_dir'"'"' 2>/dev/null)"'; \
       echo 'export NPM_CONFIG_PREFIX=/fragua-data/npm'; \
       echo 'export MISE_DATA_DIR=/fragua-data/mise MISE_SYSTEM_DATA_DIR=/usr/local/mise MISE_TRUSTED_CONFIG_PATHS=/fragua-workdir MISE_YES=1'; \
       echo 'export npm_config_store_dir=/fragua-data/pnpm-store COREPACK_HOME=/fragua-data/corepack'; \
-      echo 'export PATH="/fragua-data/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"'; \
+      echo 'export PATH="/fragua-data/mise/gems/bin:/fragua-data/npm/bin:/fragua-data/bin:/fragua-data/mise/shims:${PATH}"'; \
     } >> /etc/bash.bashrc
 
 # Liveness: unhealthy when the daemon's last SUCCESSFUL heartbeat is stale (a
