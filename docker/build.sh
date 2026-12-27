@@ -28,6 +28,10 @@
 #   export GITHUB_TOKEN=<a PAT with `write:packages` scope>
 #   ./build.sh
 # If those vars are unset the script assumes you have already run `docker login ghcr.io`.
+#
+# A push needs a container builder (the default docker driver can't attach provenance):
+#   docker buildx create --name fragua-tools --driver docker-container
+#   BUILDX_BUILDER=fragua-tools ./build.sh
 
 set -euo pipefail
 
@@ -64,7 +68,7 @@ while [[ $# -gt 0 ]]; do
     --refresh-cli)    REFRESH_ARG="--build-arg CLI_REFRESH=$(date +%s)" ;;
     --platform)       PLATFORM="$2"; shift ;;
     --skip-smoke)     SMOKE=0 ;;
-    -h|--help)        sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help)        sed -n '2,34p' "$0"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
   shift

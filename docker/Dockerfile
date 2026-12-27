@@ -127,7 +127,10 @@ RUN mkdir -p /etc/ssh \
     && ssh-keyscan -t rsa,ecdsa,ed25519 github.com 2>/dev/null >> /etc/ssh/ssh_known_hosts
 
 # ── mise ──────────────────────────────────────────────────────────────────────
-RUN curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/mise/bin/mise sh \
+# Pinned: with 2026.12.19, `ruby` and `bundle` run mise itself when the amd64 image is
+# built on an ARM Mac. Before raising it, check that a multi-arch build passes.
+ARG MISE_VERSION=2026.12.6
+RUN curl -fsSL https://mise.run | MISE_VERSION=v${MISE_VERSION} MISE_INSTALL_PATH=/usr/local/mise/bin/mise sh \
     && mise settings set experimental true
 
 RUN mkdir -p /usr/local/mise/config \
