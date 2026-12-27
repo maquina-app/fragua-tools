@@ -26,6 +26,7 @@ Built on `ubuntu:26.04`, it bundles:
   `mysql2`, `hiredis`).
 - **Full native-extension stack** so `bundle install` "just works":
   - Build toolchain — `build-essential`, `pkg-config`, `cmake`
+  - Rust and libclang — for gems with no ready-made build for the newest Ruby
   - SSL/crypto — `libssl`, `libsodium`, `libsasl2`
   - Databases — SQLite, PostgreSQL (`libpq`), MySQL/MariaDB client, `hiredis`
   - Image/media — ImageMagick, libvips, WebP, JPEG-turbo, PNG, HEIF, EXIF,
@@ -71,7 +72,7 @@ across rebuilds. This is necessary because on macOS
 | `fragua-config`  | `/fragua-config`  | `rw` | fragua token + status/DB, Git identity (`gitconfig`), Claude token + session state (`XDG_CONFIG_HOME`, `GIT_CONFIG_GLOBAL`, `CLAUDE_CONFIG_DIR=/fragua-config/claude`), and equipr's config + skills cache/state (`/fragua-config/equipr`) plus equipr-installed skills (via `~/.claude` → `/fragua-config/claude`) |
 | `fragua-secrets` | `/fragua-secrets` | `ro` | GitHub CLI token (`GH_CONFIG_DIR=/fragua-secrets/gh`) + the container's SSH keypair (`/root/.ssh` → `/fragua-secrets/ssh`). Mounted `rw` only during setup. |
 | `fragua-workdir` | `/fragua-workdir` | `rw` | Agent working tree — clones, `bundle install`, DBs, assets (`FRAGUA_WORKDIR`) |
-| `fragua-data`    | `/fragua-data`    | `rw` | The active `claude` (`/fragua-data/npm/bin`), `fragua`, `recuerd0`, and `equipr` (`/fragua-data/bin`) CLIs, plus runtime-installed gems + global node modules (`GEM_HOME=/fragua-data/gems`, `NPM_CONFIG_PREFIX=/fragua-data/npm`) — so CLI updates and agent installs survive a rebuild |
+| `fragua-data`    | `/fragua-data`    | `rw` | The active `claude` (`/fragua-data/npm/bin`), `fragua`, `recuerd0`, and `equipr` (`/fragua-data/bin`) CLIs, plus runtime-installed gems + global node modules (gems per Ruby version in `/fragua-data/mise/gems`, set by mise, `NPM_CONFIG_PREFIX=/fragua-data/npm`) — so CLI updates and agent installs survive a rebuild |
 
 Create them once:
 

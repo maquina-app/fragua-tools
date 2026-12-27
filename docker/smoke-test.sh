@@ -23,9 +23,11 @@ check() { # name command...
   fi
 }
 
-check ruby          ruby -v
+check ruby          sh -c 'ruby -v | grep "^ruby 4\.1\.0"'
 check rails         rails -v
 check node          node -v
+check rust          sh -c 'cargo --version && test -e "$(ls /usr/lib/llvm-*/lib/libclang.so* | head -1)"'
+check rust-login    bash -lc 'cargo --version'
 check mise-volume   sh -c '[ "$MISE_DATA_DIR" = /fragua-data/mise ] && [ "$MISE_SYSTEM_DATA_DIR" = /usr/local/mise ] && echo "$MISE_DATA_DIR"'
 check mise-baseline sh -c 'mise where node | grep -q "^/usr/local/mise/installs/node/" && mise where node'
 check tsc           tsc -v
@@ -47,6 +49,8 @@ check pdftotext     pdftotext -v
 check zbarimg       zbarimg --version
 check lsof          sh -c 'command -v lsof'
 check ruby-pinned   sh -c 'd=$(mktemp -d) && echo 4.0.9 > "$d/.ruby-version" && cd "$d" && mise current ruby | grep -qx 4.0.9 && echo "honors .ruby-version"'
+check gems-per-ruby sh -c 'd=$(mktemp -d) && echo 4.0.10 > "$d/.ruby-version" && a=$(ruby -e "print Gem.dir") && cd "$d" && b=$(ruby -e "print Gem.dir") && [ "$a $b" = "/fragua-data/mise/gems/4.1.0 /fragua-data/mise/gems/4.0.10" ] && echo "$a"'
+check gem-command   sh -c 'gem install rake -v 13.2.1 --no-document >/dev/null && command -v rake | grep -qx /fragua-data/mise/gems/bin/rake && rake --version'
 check reaper        test "$(cat /proc/1/comm)" = tini
 
 mkdir -p /tmp/smoke && cd /tmp/smoke
